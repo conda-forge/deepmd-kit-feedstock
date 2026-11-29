@@ -1,3 +1,5 @@
+DOCKER_PLATFORM:
+- linux/amd64
 c_compiler:
 - gcc
 c_compiler_version:
@@ -29,7 +31,7 @@ libabseil:
 libtensorflow_cc:
 - '2.21'
 libtorch:
-- '2.12'
+- '2.15'
 mpi:
 - openmpi
 mpich:
@@ -44,11 +46,11 @@ pin_run_as_build:
     min_pin: x.x
     max_pin: x.x
 python:
-- 3.10.* *_cpython
+- 3.11.* *_cpython
 python_min:
-- '3.10'
+- '3.11'
 pytorch:
-- '2.12'
+- '2.15'
 target_platform:
 - linux-64
 tensorflow:
