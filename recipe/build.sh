@@ -14,12 +14,18 @@ elif [[ ${cuda_compiler_version} == 11.8 ]]; then
     export TORCH_CUDA_ARCH_LIST="3.5;5.0;6.0;6.1;7.0;7.5;8.0;8.6;8.9+PTX"
     DEEPMD_KOKKOS_ARCH=MAXWELL50
 elif [[ ${cuda_compiler_version} == 12.* ]]; then
-    # PyTorch 2.14 and deepmd-kit's CUDA 12 PTX fallback target Volta (7.0)+.
-    export TORCH_CUDA_ARCH_LIST="7.0;7.5;8.0;8.6;8.9;9.0;10.0;12.0+PTX"
+    # Target one major architecture per CUDA generation (matching upstream
+    # deepmd-kit's all-major default and CUDA forward minor binary
+    # compatibility, e.g. sm_70 -> 7.5 and sm_80 -> 8.6/8.9) plus PTX fallback.
+    # Keeping the fatbin compact avoids exceeding x86_64's 2 GiB PIC GOT/PLT
+    # relocation range and fits within GitHub Actions build time limits.
+    export TORCH_CUDA_ARCH_LIST="7.0;8.0;9.0;10.0;12.0+PTX"
     DEEPMD_KOKKOS_ARCH=MAXWELL50
 elif [[ ${cuda_compiler_version} == 13.* ]]; then
-    # CUDA 13 dropped pre-Turing targets and renamed sm_101 to sm_110.
-    export TORCH_CUDA_ARCH_LIST="7.5;8.0;8.6;8.9;9.0;10.0;11.0;12.0+PTX"
+    # CUDA 13 dropped pre-Turing targets; target Turing + one major
+    # architecture per subsequent generation plus PTX fallback (sm_110 is
+    # Jetson ARM and covered by the embedded 75-virtual PTX if ever needed).
+    export TORCH_CUDA_ARCH_LIST="7.5;8.0;9.0;10.0;12.0+PTX"
     DEEPMD_KOKKOS_ARCH=TURING75
 elif [[ ${cuda_compiler_version} != "None" ]]; then
     echo "unsupported cuda version."
@@ -81,6 +87,17 @@ if [[ "$CONDA_BUILD_CROSS_COMPILATION" == "1" && "${mpi}" == "openmpi" ]]; then
 fi
 # TF and PT find protobuf conflict
 perl -ni -e 'print unless /find_package\(Protobuf/' ${SP_DIR}/torch/share/cmake/Caffe2/public/protobuf.cmake
+if [[ ${cuda_compiler_version} != "None" ]]; then
+    # Compress embedded CUDA fatbins so libdeepmd_op_pt.so stays well below the
+    # 2 GiB x86_64 PIC GOT/PLT relocation limit and shrinks disk/package size.
+    export CUDAFLAGS="${CUDAFLAGS:+$CUDAFLAGS }-Xfatbin -compress-all"
+    if [[ ${cuda_compiler_version} == 13.* ]]; then
+        export CUDAFLAGS="${CUDAFLAGS} -compress-mode=size"
+    fi
+    # Avoid nvcc --threads=2 multiplying Ninja's CPU_COUNT parallelism into
+    # 2*CPU_COUNT concurrent cicc/ptxas processes on memory-constrained runners.
+    perl -pi -e 's/--threads=2/--threads=1/' "${SRC_DIR}/source/op/pt/CMakeLists.txt"
+fi
 # -labsl_log_flags is the workaround for https://github.com/conda-forge/abseil-cpp-feedstock/issues/79.
 # TensorFlow 2.21 headers also instantiate helpers provided by absl_strings.
 export LDFLAGS="-labsl_log_flags -labsl_status -labsl_log_internal_message -labsl_log_internal_check_op -labsl_hash -labsl_raw_hash_set -labsl_strings ${LDFLAGS}"
