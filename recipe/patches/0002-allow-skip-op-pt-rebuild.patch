@@ -1,0 +1,12 @@
+diff --git a/source/CMakeLists.txt b/source/CMakeLists.txt
+--- a/source/CMakeLists.txt
++++ b/source/CMakeLists.txt
+@@ -617,7 +617,7 @@
+   if(ENABLE_TENSORFLOW)
+     add_subdirectory(op/tf/)
+   endif()
+-  if(ENABLE_PYTORCH)
++  if(ENABLE_PYTORCH AND NOT DEEPMD_SKIP_OP_PT)
+     add_subdirectory(op/pt/)
+   endif()
+   if(ENABLE_PADDLE)

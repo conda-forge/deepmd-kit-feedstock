@@ -1,5 +1,10 @@
 set -evx
 
+# Use Ninja and full CPU_COUNT parallelism across all CMake builds (including
+# scikit-build-core's pip install, which otherwise defaults to serial make).
+export CMAKE_GENERATOR=Ninja
+export CMAKE_BUILD_PARALLEL_LEVEL=${CPU_COUNT}
+
 # PyTorch extensions use toolkit-specific architecture spellings.  Kokkos is
 # configured separately below because it uses its own architecture names.
 if [[ ${cuda_compiler_version} == 11.2 ]]; then
@@ -9,7 +14,8 @@ elif [[ ${cuda_compiler_version} == 11.8 ]]; then
     export TORCH_CUDA_ARCH_LIST="3.5;5.0;6.0;6.1;7.0;7.5;8.0;8.6;8.9+PTX"
     DEEPMD_KOKKOS_ARCH=MAXWELL50
 elif [[ ${cuda_compiler_version} == 12.* ]]; then
-    export TORCH_CUDA_ARCH_LIST="5.0;6.0;6.1;7.0;7.5;8.0;8.6;8.9;9.0;10.0;12.0+PTX"
+    # PyTorch 2.14 and deepmd-kit's CUDA 12 PTX fallback target Volta (7.0)+.
+    export TORCH_CUDA_ARCH_LIST="7.0;7.5;8.0;8.6;8.9;9.0;10.0;12.0+PTX"
     DEEPMD_KOKKOS_ARCH=MAXWELL50
 elif [[ ${cuda_compiler_version} == 13.* ]]; then
     # CUDA 13 dropped pre-Turing targets and renamed sm_101 to sm_110.
@@ -95,41 +101,48 @@ cd $SRC_DIR/source/build
 # tensorflow/third_party rather than at the roots expected by public headers.
 export CXXFLAGS="${CXXFLAGS} -I${PREFIX}/include/tensorflow/third_party -I${PREFIX}/include/tensorflow/third_party/xla"
 
+# Reuse libdeepmd_op_pt built during pip install above instead of recompiling
+# all PyTorch CUDA operator shards a second time; op/pt is a standalone MODULE
+# loaded at runtime with identical RPATH ($ORIGIN / @loader_path) and ABI.
 cmake ${CMAKE_ARGS} \
+      -G Ninja \
       -D USE_TF_PYTHON_LIBS=FALSE \
       -D USE_PT_PYTHON_LIBS=FALSE \
       -D ENABLE_TENSORFLOW=TRUE \
       -D ENABLE_PYTORCH=TRUE \
-	  -D CMAKE_INSTALL_PREFIX=${PREFIX} \
+      -D DEEPMD_SKIP_OP_PT=ON \
+      -D CMAKE_INSTALL_PREFIX=${PREFIX} \
       -D USE_CUDA_TOOLKIT=${DEEPMD_USE_CUDA_TOOLKIT} \
-	  -D LAMMPS_SOURCE_ROOT=$SRC_DIR/lammps \
-	  -D TENSORFLOW_ROOT=${PREFIX} \
-	  -D CMAKE_PREFIX_PATH=${PREFIX} \
-	  $SRC_DIR/source
-make -j${CPU_COUNT} VERBOSE=1
-make install
+      -D LAMMPS_SOURCE_ROOT=$SRC_DIR/lammps \
+      -D TENSORFLOW_ROOT=${PREFIX} \
+      -D CMAKE_PREFIX_PATH=${PREFIX} \
+      $SRC_DIR/source
+cmake --build . --parallel ${CPU_COUNT} --verbose
+cmake --install .
+cp -a "${SP_DIR}/deepmd/lib"/libdeepmd_op_pt.* "${PREFIX}/lib/"
 
 # Configure the plugin separately against the installed C API.  Kokkos' CUDA
 # compiler launcher must not leak into the TensorFlow/PyTorch build above.
 mkdir $SRC_DIR/source/plugin-build
 cd $SRC_DIR/source/plugin-build
-cmake -D BUILD_CPP_IF=TRUE \
+cmake -G Ninja \
+      -D BUILD_CPP_IF=TRUE \
       -D BUILD_PY_IF=FALSE \
       -D ENABLE_TENSORFLOW=FALSE \
       -D ENABLE_PYTORCH=FALSE \
       -D ALLOW_NO_BACKEND=TRUE \
-	  -D CMAKE_INSTALL_PREFIX=${PREFIX} \
+      -D CMAKE_INSTALL_PREFIX=${PREFIX} \
       -D DEEPMD_C_ROOT=${PREFIX} \
       -D USE_CUDA_TOOLKIT=${DEEPMD_USE_CUDA_TOOLKIT} \
-	  ${DEEPMD_KOKKOS_ARGS} \
-	  -D LAMMPS_SOURCE_ROOT=$SRC_DIR/lammps \
-	  ${CMAKE_ARGS} \
-	  $SRC_DIR/source
-make -j${CPU_COUNT} VERBOSE=1
+      ${DEEPMD_KOKKOS_ARGS} \
+      -D LAMMPS_SOURCE_ROOT=$SRC_DIR/lammps \
+      ${CMAKE_ARGS} \
+      $SRC_DIR/source
+cmake --build . --parallel ${CPU_COUNT} --verbose
 # Stage the plugin installation and copy only its module.  This preserves the
 # primary build's CMake exports while honoring the plugin's generated files.
 PLUGIN_INSTALL_STAGE=${SRC_DIR}/plugin-install
-DESTDIR="${PLUGIN_INSTALL_STAGE}" make install
+DESTDIR="${PLUGIN_INSTALL_STAGE}" cmake --install .
 cp -a "${PLUGIN_INSTALL_STAGE}${PREFIX}/lib"/libdeepmd_lmp.* "${PREFIX}/lib/"
 mkdir -p "${PREFIX}/lib/deepmd_lmp"
 ln -sfn ../libdeepmd_lmp.so "${PREFIX}/lib/deepmd_lmp/dpplugin.so"

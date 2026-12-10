@@ -22,6 +22,7 @@ source:
     sha256: feb64c0f1253ee5255edf9290337d6c00377beddac5567af879a4d789beb0237
     patches:
       - patches/0001-find-full-protobuf-library.patch
+      - patches/0002-allow-skip-op-pt-rebuild.patch
   - url: https://github.com/lammps/lammps/archive/{{ lammps_version }}.tar.gz
     sha256: 9d1eb62c47b8bb1c2003dfe5b5e82b3ebef4223b51593f9aec2410c5ec983977
     folder: lammps
