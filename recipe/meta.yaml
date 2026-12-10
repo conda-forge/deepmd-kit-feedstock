@@ -1,5 +1,5 @@
 {% set name = "deepmd-kit" %}
-{% set version = "3.2.0" %}
+{% set version = "3.2.1" %}
 {% set lammps_version = "stable_22Jul2025_update5" %}
 {% set lammps_date = datetime.datetime.strptime(lammps_version.split('_')[1], "%d%b%Y") %}
 {% set lammps_conda_version = "{:%Y.%m.%d}".format(lammps_date) %}
@@ -19,12 +19,7 @@ package:
 
 source:
   - url: https://github.com/deepmodeling/{{ name }}/archive/v{{ version }}.tar.gz
-    sha256: 37a86e487c9d4fd3dff497cbbb3cdecc346b01a3381dc65545ffe5182aa5e030
-    patches:
-      - patches/0001-find-external-protobuf-for-tensorflow-2.21.patch
-      - patches/0002-support-lammps-2025-kokkos-api.patch
-      - patches/0004-register-lammps-kokkos-plugin-styles.patch
-      - patches/0005-share-lammps-kokkos-runtime.patch
+    sha256: feb64c0f1253ee5255edf9290337d6c00377beddac5567af879a4d789beb0237
   - url: https://github.com/lammps/lammps/archive/{{ lammps_version }}.tar.gz
     sha256: 9d1eb62c47b8bb1c2003dfe5b5e82b3ebef4223b51593f9aec2410c5ec983977
     folder: lammps
@@ -32,7 +27,7 @@ source:
       - patches/0003-kokkos-build-cuda-fatbins.patch
 
 build:
-  number: 6
+  number: 0
   # Kokkos calls the CUDA driver API directly.  The real libcuda is supplied
   # by the host NVIDIA driver rather than by a conda runtime package.
   missing_dso_whitelist:
@@ -65,7 +60,7 @@ requirements:
     - {{ compiler('c') }}
     - {{ compiler('cxx') }}
     - {{ compiler('cuda') }}  # [cuda_compiler_version != "None"]
-    - cmake >=3.23
+    - cmake >=3.25.2
     - make  # [unix]
     - ninja
     - python                                 # [build_platform != target_platform]
@@ -75,7 +70,7 @@ requirements:
   host:
     - python
     - pip
-    - scikit-build-core
+    - scikit-build-core >=1
     - hatch-fancy-pypi-readme
     - tensorflow
     - tensorflow * {{ proc_type }}*
@@ -189,6 +184,7 @@ outputs:
         - numpy >=1.21
         - scipy
         - dargs >=0.4.7
+        - typing_extensions >=4.0.0
         - pyyaml
         - {{ mpi }}
         - h5py
@@ -236,6 +232,7 @@ outputs:
         - dp train -h
         - dp freeze -h
         - dp test -h
+        - dp skills list
         - dp_ipi
         - mv examples/water/data/data_0 ./data
         - dp train water_se_a.json
