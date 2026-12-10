@@ -12,8 +12,8 @@ jobs:
         CONFIG: osx_arm64_is_python_mintruempimpichpython3.11.____cpython
         UPLOAD_PACKAGES: 'True'
         build_workspace_dir: ~/miniforge3/conda-bld
-        free_disk_space: quick
-        pagefile_size: 0
+        free_disk_space: max
+        pagefile_size: 16
         resize_partitions: false
         store_build_artifacts: false
         tools_install_dir: ~/miniforge3
@@ -22,8 +22,8 @@ jobs:
         CONFIG: osx_arm64_is_python_mintruempiopenmpipython3.11.____cpython
         UPLOAD_PACKAGES: 'True'
         build_workspace_dir: ~/miniforge3/conda-bld
-        free_disk_space: quick
-        pagefile_size: 0
+        free_disk_space: max
+        pagefile_size: 16
         resize_partitions: false
         store_build_artifacts: false
         tools_install_dir: ~/miniforge3
