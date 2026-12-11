@@ -10,5 +10,6 @@ tensorflow:
 - '2.21'
 libtensorflow_cc:
 - '2.21'
+# Match the common libabseil build shared by libtensorflow_cc 2.21 and libtorch 2.14.
 libabseil:
-- '20260107'
+- '20260526'

@@ -1,0 +1,12 @@
+diff --git a/source/cmake/Findtensorflow.cmake b/source/cmake/Findtensorflow.cmake
+--- a/source/cmake/Findtensorflow.cmake
++++ b/source/cmake/Findtensorflow.cmake
+@@ -245,7 +245,7 @@
+   "${_LD_LIBRARY_DIRS}")
+ # search protobuf from linked libraries
+ foreach(_lib ${TensorFlow_LINKED_LIBRARIES})
+-  string(REGEX MATCH "^.+protobuf\..+$" _protobuf_lib ${_lib})
++  string(REGEX MATCH "^.+protobuf\\..+$" _protobuf_lib ${_lib})
+   if(_protobuf_lib)
+     set(Protobuf_LIBRARY ${_protobuf_lib})
+     break()
