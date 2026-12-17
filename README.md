@@ -37,7 +37,21 @@ Current build status
         </summary>
         <table>
           <thead><tr><th>Variant</th><th>Status</th></tr></thead>
-          <tbody>
+          <tbody><tr>
+              <td>osx_arm64_is_python_mintruempimpichpython3.11.____cpython</td>
+              <td>
+                <a href="https://dev.azure.com/conda-forge/feedstock-builds/_build/latest?definitionId=7846&branchName=main">
+                  <img src="https://dev.azure.com/conda-forge/feedstock-builds/_apis/build/status/deepmd-kit-feedstock?branchName=main&jobName=osx&configuration=osx%20osx_arm64_is_python_mintruempimpichpython3.11.____cpython" alt="variant">
+                </a>
+              </td>
+            </tr><tr>
+              <td>osx_arm64_is_python_mintruempiopenmpipython3.11.____cpython</td>
+              <td>
+                <a href="https://dev.azure.com/conda-forge/feedstock-builds/_build/latest?definitionId=7846&branchName=main">
+                  <img src="https://dev.azure.com/conda-forge/feedstock-builds/_apis/build/status/deepmd-kit-feedstock?branchName=main&jobName=osx&configuration=osx%20osx_arm64_is_python_mintruempiopenmpipython3.11.____cpython" alt="variant">
+                </a>
+              </td>
+            </tr>
           </tbody>
         </table>
       </details>
