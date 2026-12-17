@@ -1,0 +1,369 @@
+Match the C++ ABI of conda-forge's lammps 2025.07.22 builds >=5.
+
+Starting with conda-forge/lammps-feedstock PR #271/#272 (build 5), both
+grace.patch and grace-no-kokkos.patch backport LAMMPS's ENERGY_ONLY /
+eflag_only support onto stable_22Jul2025_update6 by inserting `int eflag_only`
+between `eflag_atom` and `vflag_either` in Pair, Fix, KSpace, Angle, Bond,
+Dihedral, and Improper. Without these matching headers, libdeepmd_lmp.so reads
+Pair::vflag_global as Pair::vflag_atom (triggering false "6-element atomic
+virial is not supported" errors whenever newton is off, including all
+deepmd/kk runs), misreads Pair::cvflag_atom, and disagrees on sizeof(Fix) and
+sizeof(KSpace).
+
+diff --git a/src/angle.cpp b/src/angle.cpp
+index 168b8fe806..97aa4e3682 100644
+--- a/src/angle.cpp
++++ b/src/angle.cpp
+@@ -100,6 +100,7 @@ void Angle::settings(int narg, char **args)
+      eflag_global != 0 if ENERGY_GLOBAL bit of eflag set
+      eflag_atom   != 0 if ENERGY_ATOM bit of eflag set
+      eflag_either != 0 if eflag_global or eflag_atom is set
++     eflag_only   != 0 if ENERGY_GLOBAL and ENERGY_ONLY bits of eflag are set
+      vflag_global != 0 if VIRIAL_PAIR or VIRIAL_FDOTR bit of vflag set
+      vflag_atom   != 0 if VIRIAL_ATOM bit of vflag set
+      vflag_atom   != 0 if VIRIAL_CENTROID bit of vflag set
+@@ -115,9 +116,10 @@ void Angle::ev_setup(int eflag, int vflag, int alloc)
+ 
+   evflag = 1;
+ 
+-  eflag_either = eflag;
++  eflag_either = eflag & (ENERGY_GLOBAL | ENERGY_ATOM);
+   eflag_global = eflag & ENERGY_GLOBAL;
+   eflag_atom = eflag & ENERGY_ATOM;
++  eflag_only = eflag_global ? (eflag & ENERGY_ONLY) : 0;
+ 
+   vflag_global = vflag & (VIRIAL_PAIR | VIRIAL_FDOTR);
+   vflag_atom = vflag & VIRIAL_ATOM;
+diff --git a/src/angle.h b/src/angle.h
+index 58ca188df5..239ed86dd7 100644
+--- a/src/angle.h
++++ b/src/angle.h
+@@ -74,7 +74,7 @@ class Angle : protected Pointers {
+   int suffix_flag;    // suffix compatibility flag
+ 
+   int evflag;
+-  int eflag_either, eflag_global, eflag_atom;
++  int eflag_either, eflag_global, eflag_atom, eflag_only;
+   int vflag_either, vflag_global, vflag_atom, cvflag_atom;
+   int maxeatom, maxvatom, maxcvatom;
+ 
+@@ -83,8 +83,8 @@ class Angle : protected Pointers {
+     if (eflag || vflag)
+       ev_setup(eflag, vflag, alloc);
+     else
+-      evflag = eflag_either = eflag_global = eflag_atom = vflag_either = vflag_global = vflag_atom =
+-          cvflag_atom = 0;
++      evflag = eflag_either = eflag_global = eflag_atom = eflag_only = vflag_either = vflag_global =
++          vflag_atom = cvflag_atom = 0;
+   }
+   void ev_setup(int, int, int alloc = 1);
+   void ev_tally(int, int, int, int, int, double, double *, double *, double, double, double, double,
+diff --git a/src/bond.cpp b/src/bond.cpp
+index 802ac2b6c1..d773a8872b 100644
+--- a/src/bond.cpp
++++ b/src/bond.cpp
+@@ -108,6 +108,7 @@ void Bond::settings(int narg, char **args)
+      eflag_global != 0 if ENERGY_GLOBAL bit of eflag set
+      eflag_atom   != 0 if ENERGY_ATOM bit of eflag set
+      eflag_either != 0 if eflag_global or eflag_atom is set
++     eflag_only   != 0 if ENERGY_GLOBAL and ENERGY_ONLY bits of eflag are set
+      vflag_global != 0 if VIRIAL_PAIR or VIRIAL_FDOTR bit of vflag set
+      vflag_atom   != 0 if VIRIAL_ATOM or VIRIAL_CENTROID bit of vflag set
+                        two-body and centroid stress are identical for bonds
+@@ -120,9 +121,10 @@ void Bond::ev_setup(int eflag, int vflag, int alloc)
+ 
+   evflag = 1;
+ 
+-  eflag_either = eflag;
++  eflag_either = eflag & (ENERGY_GLOBAL | ENERGY_ATOM);
+   eflag_global = eflag & ENERGY_GLOBAL;
+   eflag_atom = eflag & ENERGY_ATOM;
++  eflag_only = eflag_global ? (eflag & ENERGY_ONLY) : 0;
+ 
+   vflag_either = vflag;
+   vflag_global = vflag & (VIRIAL_PAIR | VIRIAL_FDOTR);
+diff --git a/src/bond.h b/src/bond.h
+index 3b1740b2d4..288be646e1 100644
+--- a/src/bond.h
++++ b/src/bond.h
+@@ -88,7 +88,7 @@ class Bond : protected Pointers {
+   int suffix_flag;    // suffix compatibility flag
+ 
+   int evflag;
+-  int eflag_either, eflag_global, eflag_atom;
++  int eflag_either, eflag_global, eflag_atom, eflag_only;
+   int vflag_either, vflag_global, vflag_atom;
+   int maxeatom, maxvatom;
+ 
+@@ -97,8 +97,8 @@ class Bond : protected Pointers {
+     if (eflag || vflag)
+       ev_setup(eflag, vflag, alloc);
+     else
+-      evflag = eflag_either = eflag_global = eflag_atom = vflag_either = vflag_global = vflag_atom =
+-          0;
++      evflag = eflag_either = eflag_global = eflag_atom = eflag_only = vflag_either = vflag_global =
++          vflag_atom = 0;
+   }
+   void ev_setup(int, int, int alloc = 1);
+   void ev_tally(int, int, int, int, double, double, double, double, double);
+diff --git a/src/dihedral.cpp b/src/dihedral.cpp
+index 7be96c8c5d..c0a7dfb7b4 100644
+--- a/src/dihedral.cpp
++++ b/src/dihedral.cpp
+@@ -99,6 +99,7 @@ void Dihedral::settings(int narg, char **args)
+      eflag_global != 0 if ENERGY_GLOBAL bit of eflag set
+      eflag_atom   != 0 if ENERGY_ATOM bit of eflag set
+      eflag_either != 0 if eflag_global or eflag_atom is set
++     eflag_only   != 0 if ENERGY_GLOBAL and ENERGY_ONLY bits of eflag are set
+      vflag_global != 0 if VIRIAL_PAIR or VIRIAL_FDOTR bit of vflag set
+      vflag_atom   != 0 if VIRIAL_ATOM bit of vflag set
+      vflag_atom   != 0 if VIRIAL_CENTROID bit of vflag set
+@@ -114,9 +115,10 @@ void Dihedral::ev_setup(int eflag, int vflag, int alloc)
+ 
+   evflag = 1;
+ 
+-  eflag_either = eflag;
++  eflag_either = eflag & (ENERGY_GLOBAL | ENERGY_ATOM);
+   eflag_global = eflag & ENERGY_GLOBAL;
+   eflag_atom = eflag & ENERGY_ATOM;
++  eflag_only = eflag_global ? (eflag & ENERGY_ONLY) : 0;
+ 
+   vflag_global = vflag & (VIRIAL_PAIR | VIRIAL_FDOTR);
+   vflag_atom = vflag & VIRIAL_ATOM;
+diff --git a/src/dihedral.h b/src/dihedral.h
+index 7ca3379e44..257a84289f 100644
+--- a/src/dihedral.h
++++ b/src/dihedral.h
+@@ -72,7 +72,7 @@ class Dihedral : protected Pointers {
+   int suffix_flag;    // suffix compatibility flag
+ 
+   int evflag;
+-  int eflag_either, eflag_global, eflag_atom;
++  int eflag_either, eflag_global, eflag_atom, eflag_only;
+   int vflag_either, vflag_global, vflag_atom, cvflag_atom;
+   int maxeatom, maxvatom, maxcvatom;
+ 
+@@ -81,8 +81,8 @@ class Dihedral : protected Pointers {
+     if (eflag || vflag)
+       ev_setup(eflag, vflag, alloc);
+     else
+-      evflag = eflag_either = eflag_global = eflag_atom = vflag_either = vflag_global = vflag_atom =
+-          cvflag_atom = 0;
++      evflag = eflag_either = eflag_global = eflag_atom = eflag_only = vflag_either = vflag_global =
++          vflag_atom = cvflag_atom = 0;
+   }
+   void ev_setup(int, int, int alloc = 1);
+   void ev_tally(int, int, int, int, int, int, double, double *, double *, double *, double, double,
+diff --git a/src/fix.cpp b/src/fix.cpp
+index 593edb5671..0868ca7c23 100644
+--- a/src/fix.cpp
++++ b/src/fix.cpp
+@@ -197,6 +197,9 @@ void Fix::set_molecule(int, tagint, int, double *, double *, double *)
+    if thermo_energy is not set, energy tallying is disabled
+    if thermo_virial is not set, virial tallying is disabled
+    global energy is tallied separately, output by compute_scalar() method
++   ENERGY_ONLY flag should only be set manually and may be ignored
++   it is meant to be used for cases where computation of only the
++   energy is *much* faster.
+ ------------------------------------------------------------------------- */
+ 
+ void Fix::ev_setup(int eflag, int vflag)
+@@ -205,11 +208,12 @@ void Fix::ev_setup(int eflag, int vflag)
+ 
+   evflag = 1;
+ 
+-  if (!thermo_energy) eflag_either = eflag_global = eflag_atom = 0;
++  if (!thermo_energy) eflag_either = eflag_global = eflag_atom = eflag_only = 0;
+   else {
+-    eflag_either = eflag;
++    eflag_either = eflag & (ENERGY_GLOBAL | ENERGY_ATOM);
+     eflag_global = eflag & ENERGY_GLOBAL;
+     eflag_atom = eflag & ENERGY_ATOM;
++    eflag_only = eflag_global ? (eflag & ENERGY_ONLY) : 0;
+   }
+ 
+   if (!thermo_virial) vflag_either = vflag_global = vflag_atom = 0;
+diff --git a/src/fix.h b/src/fix.h
+index ebf5224171..a04087bd44 100644
+--- a/src/fix.h
++++ b/src/fix.h
+@@ -270,7 +270,7 @@ class Fix : protected Pointers {
+   int instance_me;    // which Fix class instantiation I am
+ 
+   int evflag;
+-  int eflag_either, eflag_global, eflag_atom;
++  int eflag_either, eflag_global, eflag_atom, eflag_only;
+   int vflag_either, vflag_global, vflag_atom, cvflag_atom;
+   int maxeatom, maxvatom, maxcvatom;
+ 
+@@ -284,8 +284,8 @@ class Fix : protected Pointers {
+     if ((eflag && thermo_energy) || (vflag && thermo_virial))
+       ev_setup(eflag, vflag);
+     else
+-      evflag = eflag_either = eflag_global = eflag_atom = vflag_either = vflag_global = vflag_atom =
+-          cvflag_atom = 0;
++      evflag = eflag_either = eflag_global = eflag_atom = eflag_only = vflag_either = vflag_global =
++          vflag_atom = cvflag_atom = 0;
+   }
+   void ev_setup(int, int);
+   void ev_tally(int, int *, double, double, double *);
+diff --git a/src/force.h b/src/force.h
+index 09d2dca98f..5f2b1e39d1 100644
+--- a/src/force.h
++++ b/src/force.h
+@@ -26,9 +26,14 @@ class Improper;
+ class KSpace;
+ class Pair;
+ 
+-enum { ENERGY_NONE = 0x00, ENERGY_GLOBAL = 0x01, ENERGY_ATOM = 0x02 };
+-
+ // clang-format off
++enum {
++  ENERGY_NONE   = 0x00,
++  ENERGY_GLOBAL = 0x01,
++  ENERGY_ATOM   = 0x02,
++  ENERGY_ONLY   = 0x04
++};
++
+ enum {
+   VIRIAL_NONE     = 0x00,
+   VIRIAL_PAIR     = 0x01,
+diff --git a/src/improper.cpp b/src/improper.cpp
+index ab1d91df85..26790f84dd 100644
+--- a/src/improper.cpp
++++ b/src/improper.cpp
+@@ -99,6 +99,7 @@ void Improper::settings(int narg, char **args)
+      eflag_global != 0 if ENERGY_GLOBAL bit of eflag set
+      eflag_atom   != 0 if ENERGY_ATOM bit of eflag set
+      eflag_either != 0 if eflag_global or eflag_atom is set
++     eflag_only   != 0 if ENERGY_GLOBAL and ENERGY_ONLY bits of eflag are set
+      vflag_global != 0 if VIRIAL_PAIR or VIRIAL_FDOTR bit of vflag set
+      vflag_atom   != 0 if VIRIAL_ATOM bit of vflag set
+      vflag_atom   != 0 if VIRIAL_CENTROID bit of vflag set
+@@ -114,9 +115,10 @@ void Improper::ev_setup(int eflag, int vflag, int alloc)
+ 
+   evflag = 1;
+ 
+-  eflag_either = eflag;
++  eflag_either = eflag & (ENERGY_GLOBAL | ENERGY_ATOM);
+   eflag_global = eflag & ENERGY_GLOBAL;
+   eflag_atom = eflag & ENERGY_ATOM;
++  eflag_only = eflag_global ? (eflag & ENERGY_ONLY) : 0;
+ 
+   vflag_global = vflag & (VIRIAL_PAIR | VIRIAL_FDOTR);
+   vflag_atom = vflag & VIRIAL_ATOM;
+diff --git a/src/improper.h b/src/improper.h
+index 0f539bdece..bbda6fec5c 100644
+--- a/src/improper.h
++++ b/src/improper.h
+@@ -77,7 +77,7 @@ class Improper : protected Pointers {
+   int suffix_flag;    // suffix compatibility flag
+ 
+   int evflag;
+-  int eflag_either, eflag_global, eflag_atom;
++  int eflag_either, eflag_global, eflag_atom, eflag_only;
+   int vflag_either, vflag_global, vflag_atom, cvflag_atom;
+   int maxeatom, maxvatom, maxcvatom;
+ 
+@@ -86,8 +86,8 @@ class Improper : protected Pointers {
+     if (eflag || vflag)
+       ev_setup(eflag, vflag, alloc);
+     else
+-      evflag = eflag_either = eflag_global = eflag_atom = vflag_either = vflag_global = vflag_atom =
+-          cvflag_atom = 0;
++      evflag = eflag_either = eflag_global = eflag_atom = eflag_only = vflag_either = vflag_global =
++          vflag_atom = cvflag_atom = 0;
+   }
+   void ev_setup(int, int, int alloc = 1);
+   void ev_tally(int, int, int, int, int, int, double, double *, double *, double *, double, double,
+diff --git a/src/kspace.cpp b/src/kspace.cpp
+index f27c8a83d2..5da93c15b4 100644
+--- a/src/kspace.cpp
++++ b/src/kspace.cpp
+@@ -227,6 +227,7 @@ void KSpace::pair_check()
+      eflag_global != 0 if ENERGY_GLOBAL bit of eflag set
+      eflag_atom   != 0 if ENERGY_ATOM bit of eflag set
+      eflag_either != 0 if eflag_global or eflag_atom is set
++     eflag_only   != 0 if ENERGY_GLOBAL and ENERGY_ONLY bits of eflag are set
+      vflag_global != 0 if VIRIAL_PAIR or VIRIAL_FDOTR bit of vflag set
+      vflag_atom   != 0 if VIRIAL_ATOM bit of vflag set
+                        no current support for centroid stress
+@@ -240,9 +241,10 @@ void KSpace::ev_setup(int eflag, int vflag, int alloc)
+ 
+   evflag = 1;
+ 
+-  eflag_either = eflag;
++  eflag_either = eflag & (ENERGY_GLOBAL | ENERGY_ATOM);
+   eflag_global = eflag & ENERGY_GLOBAL;
+   eflag_atom = eflag & ENERGY_ATOM;
++  eflag_only = eflag_global ? (eflag & ENERGY_ONLY) : 0;
+ 
+   vflag_either = vflag;
+   vflag_global = vflag & (VIRIAL_PAIR | VIRIAL_FDOTR);
+diff --git a/src/kspace.h b/src/kspace.h
+index 0a3db05ee7..3d4f80e9b4 100644
+--- a/src/kspace.h
++++ b/src/kspace.h
+@@ -231,7 +231,7 @@ class KSpace : protected Pointers {
+   double **gcons, **dgcons;    // accumulated per-atom energy/virial
+ 
+   int evflag, evflag_atom;
+-  int eflag_either, eflag_global, eflag_atom;
++  int eflag_either, eflag_global, eflag_atom, eflag_only;
+   int vflag_either, vflag_global, vflag_atom;
+   int maxeatom, maxvatom;
+ 
+@@ -244,7 +244,7 @@ class KSpace : protected Pointers {
+     if (eflag || vflag)
+       ev_setup(eflag, vflag, alloc);
+     else
+-      evflag = evflag_atom = eflag_either = eflag_global = eflag_atom = vflag_either =
++      evflag = evflag_atom = eflag_either = eflag_global = eflag_atom = eflag_only = vflag_either =
+           vflag_global = vflag_atom = 0;
+   }
+   void ev_setup(int, int, int alloc = 1);
+diff --git a/src/pair.cpp b/src/pair.cpp
+index f511dd90d5..44aa782b8b 100644
+--- a/src/pair.cpp
++++ b/src/pair.cpp
+@@ -892,6 +892,7 @@ void Pair::map_element2type(int narg, char **arg, bool update_setflag)
+      eflag_global != 0 if ENERGY_GLOBAL bit of eflag set
+      eflag_atom   != 0 if ENERGY_ATOM bit of eflag set
+      eflag_either != 0 if eflag_global or eflag_atom is set
++     eflag_only   != 0 if ENERGY_GLOBAL and ENERGY_ONLY bits of eflag are set
+      vflag_global != 0 if VIRIAL_PAIR bit of vflag set, OR
+                        if VIRIAL_FDOTR bit of vflag is set but no_virial_fdotr = 1
+      vflag_fdotr  != 0 if VIRIAL_FDOTR bit of vflag set and no_virial_fdotr = 0
+@@ -912,9 +913,10 @@ void Pair::ev_setup(int eflag, int vflag, int alloc)
+ {
+   int i,n;
+ 
+-  eflag_either = eflag;
++  eflag_either = eflag & (ENERGY_GLOBAL | ENERGY_ATOM);
+   eflag_global = eflag & ENERGY_GLOBAL;
+   eflag_atom = eflag & ENERGY_ATOM;
++  eflag_only = eflag_global ? (eflag & ENERGY_ONLY) : 0;
+ 
+   vflag_global = vflag & VIRIAL_PAIR;
+   if (vflag & VIRIAL_FDOTR && no_virial_fdotr_compute == 1) vflag_global = 1;
+@@ -1014,6 +1016,7 @@ void Pair::ev_unset()
+   eflag_either = 0;
+   eflag_global = 0;
+   eflag_atom = 0;
++  eflag_only = 0;
+ 
+   vflag_either = 0;
+   vflag_global = 0;
+diff --git a/src/pair.h b/src/pair.h
+index 5ec5674eb2..25b6f4afaf 100644
+--- a/src/pair.h
++++ b/src/pair.h
+@@ -88,7 +88,7 @@ class Pair : protected Pointers {
+   int trim_flag;    // pair_modify flag for trimming neigh list
+ 
+   int evflag;    // energy,virial settings
+-  int eflag_either, eflag_global, eflag_atom;
++  int eflag_either, eflag_global, eflag_atom, eflag_only;
+   int vflag_either, vflag_global, vflag_atom, cvflag_atom;
+ 
+   int ncoultablebits;    // size of Coulomb table, accessed by KSpace

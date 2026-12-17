@@ -1,6 +1,6 @@
 {% set name = "deepmd-kit" %}
 {% set version = "3.2.1" %}
-{% set lammps_version = "stable_22Jul2025_update5" %}
+{% set lammps_version = "stable_22Jul2025_update6" %}
 {% set lammps_date = datetime.datetime.strptime(lammps_version.split('_')[1], "%d%b%Y") %}
 {% set lammps_conda_version = "{:%Y.%m.%d}".format(lammps_date) %}
 {% set proc_type = "cuda" if cuda_compiler_version != "None" else "cpu" %}
@@ -24,13 +24,16 @@ source:
       - patches/0001-find-full-protobuf-library.patch
       - patches/0002-allow-skip-op-pt-rebuild.patch
   - url: https://github.com/lammps/lammps/archive/{{ lammps_version }}.tar.gz
-    sha256: 9d1eb62c47b8bb1c2003dfe5b5e82b3ebef4223b51593f9aec2410c5ec983977
+    sha256: 40780d0269c656ffa983a8e3e6ed047fedfe1d0b7344b77ace25bf8c7c535f01
     folder: lammps
     patches:
       - patches/0003-kokkos-build-cuda-fatbins.patch
+      # Align Pair/Fix/KSpace headers with conda-forge lammps 2025.07.22
+      # builds >=5 (grace.patch / grace-no-kokkos.patch add eflag_only).
+      - patches/0004-lammps-eflag-only-abi.patch
 
 build:
-  number: 0
+  number: 1
   # Kokkos calls the CUDA driver API directly.  The real libcuda is supplied
   # by the host NVIDIA driver rather than by a conda runtime package.
   missing_dso_whitelist:
@@ -119,8 +122,11 @@ requirements:
     - {{ mpi }}
 
   run_constrained:
-    # The Kokkos plugin shares LAMMPS' ABI; constrain the matching processor
-    # variant so a CPU/GPU mismatch cannot be solved at runtime.
+    # The LAMMPS plugin shares Pair/Fix/KSpace and Kokkos C++ ABI with
+    # liblammps.  Constrain the matching version, processor, and MPI variant
+    # while keeping the build number wildcarded so future lammps 2025.07.22
+    # builds (>=5, carrying the eflag_only ABI) remain solvable; legacy builds
+    # <=4 are excluded via conda-forge-repodata-patches.
     - lammps {{ lammps_conda_version }} cuda{{ cuda_compiler_version | replace('.', '') }}*_{{ mpi_prefix }}_*  # [cuda_compiler_version != "None"]
     - lammps {{ lammps_conda_version }} cpu_*_{{ mpi_prefix }}_*  # [cuda_compiler_version == "None"]
 
@@ -208,6 +214,7 @@ outputs:
         - water_se_a.json
         - water.lmp
         - in.lammps
+        - test_lammps_virial_abi.sh
       source_files:
         - examples/water/data
       imports:
@@ -252,6 +259,7 @@ outputs:
         - grep -q "pair style plugin dpa4spin/kk/device" lammps-pair-styles.txt  # [cuda_compiler_version != "None"]
         - grep -q "pair style plugin dpa4spin/kk/host" lammps-pair-styles.txt  # [cuda_compiler_version != "None"]
         - mpiexec -n 1 lmp_mpi -in in.lammps  # [not aarch64]
+        - bash test_lammps_virial_abi.sh  # [not aarch64]
 
 about:
   home: https://github.com/deepmodeling/deepmd-kit
