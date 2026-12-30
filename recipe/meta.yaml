@@ -1,5 +1,5 @@
 {% set name = "deepmd-kit" %}
-{% set version = "3.2.1" %}
+{% set version = "3.2.2" %}
 {% set lammps_version = "stable_22Jul2025_update6" %}
 {% set lammps_date = datetime.datetime.strptime(lammps_version.split('_')[1], "%d%b%Y") %}
 {% set lammps_conda_version = "{:%Y.%m.%d}".format(lammps_date) %}
@@ -19,7 +19,7 @@ package:
 
 source:
   - url: https://github.com/deepmodeling/{{ name }}/archive/v{{ version }}.tar.gz
-    sha256: feb64c0f1253ee5255edf9290337d6c00377beddac5567af879a4d789beb0237
+    sha256: dabac76660dd872384967dc3fa1b77925aca662cd0496970abb6512bd89d1ca4
     patches:
       - patches/0001-find-full-protobuf-library.patch
       - patches/0002-allow-skip-op-pt-rebuild.patch
@@ -33,7 +33,7 @@ source:
       - patches/0004-lammps-eflag-only-abi.patch
 
 build:
-  number: 1
+  number: 0
   # Kokkos calls the CUDA driver API directly.  The real libcuda is supplied
   # by the host NVIDIA driver rather than by a conda runtime package.
   missing_dso_whitelist:
